@@ -22,6 +22,7 @@ from lottery_scraper import init_db, check_numbers, update_latest_draws
 # 載入環境變數
 load_dotenv()
 TOKEN = os.getenv('TELEGRAM_BOT_TOKEN')
+ALLOWED_IDS = [int(i.strip()) for i in os.getenv('ALLOWED_USER_IDS', '').split(',') if i.strip().isdigit()]
 
 # 設定狀態
 CHOOSING_CHECK_TYPE, INPUTTING_NUMBERS = range(2)
@@ -33,8 +34,19 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+def is_allowed(user_id: int) -> bool:
+    """檢查使用者是否在白名單中，若白名單為空則代表不限制"""
+    if not ALLOWED_IDS:
+        return True
+    return user_id in ALLOWED_IDS
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """使用者輸入 /start 時觸發，顯示歡迎訊息與選擇按鈕"""
+    user_id = update.effective_user.id
+    if not is_allowed(user_id):
+        await update.message.reply_text(f"⚠️ 抱歉，你不在授權白名單內。\n你的 ID 是：`{user_id}`\n請聯絡管理員授權。", parse_mode='Markdown')
+        return
+
     keyboard = [
         [
             InlineKeyboardButton("大樂透隨機推薦", callback_data='lotto649'),
@@ -60,6 +72,12 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def start_check(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """開始自選比對流程"""
     query = update.callback_query
+    user_id = update.effective_user.id
+    
+    if not is_allowed(user_id):
+        await query.answer("⚠️ 無權限訪問", show_alert=True)
+        return ConversationHandler.END
+
     await query.answer()
     
     keyboard = [
@@ -199,6 +217,12 @@ async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
 async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """處理隨機推薦的按鈕點擊"""
     query = update.callback_query
+    user_id = update.effective_user.id
+    
+    if not is_allowed(user_id):
+        await query.answer("⚠️ 無權限訪問", show_alert=True)
+        return
+
     await query.answer()
     
     choice = query.data
@@ -239,8 +263,18 @@ async def button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         keyboard = [[InlineKeyboardButton("返回主選單", callback_data='back_to_main')]]
         await query.edit_message_text(text=result_text, parse_mode='Markdown', reply_markup=InlineKeyboardMarkup(keyboard))
 
+async def get_my_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """回傳使用者的 Telegram ID"""
+    user_id = update.effective_user.id
+    await update.message.reply_text(f"你的 Telegram ID 是：`{user_id}`", parse_mode='Markdown')
+
 async def sync_data(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """手動同步最新開獎結果"""
+    user_id = update.effective_user.id
+    if not is_allowed(user_id):
+        await update.message.reply_text("⚠️ 你沒有權限執行同步功能。")
+        return
+
     message = await update.message.reply_text("🔄 正在與台灣彩券同步最新開獎資料，請稍候...")
     
     try:
@@ -289,6 +323,7 @@ def main() -> None:
 
     application.add_handler(conv_handler)
     application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("myid", get_my_id))
     application.add_handler(CommandHandler("sync", sync_data))
     application.add_handler(CallbackQueryHandler(button_callback))
 
