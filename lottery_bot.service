@@ -1,0 +1,19 @@
+[Unit]
+Description=Taiwan Lottery Telegram Bot
+After=network.target
+
+[Service]
+# 請修改此處為你的使用者名稱與專案路徑
+User=root
+WorkingDirectory=/opt/myapp
+ExecStart=/opt/myapp/venv/bin/python bot.py
+
+# 當崩潰時自動重啟
+Restart=always
+RestartSec=10
+
+# 設定環境變數啟動不緩衝
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
