@@ -1,0 +1,28 @@
+# 忽略環境變數（包含 Token，絕對不能上傳）
+.env
+
+# 忽略本地資料庫
+lottery_history.db
+
+# 忽略 Python 快取與暫存檔
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 忽略開發者測試產生的暫存檔
+test_lottery.json
+super.json
+test.json
+
+# 忽略 VS Code 或是作業系統產生的檔案
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 如果你不希望上傳原始 CSV 歷史資料，可以取消下面這行的註解
+# history/*.csv
