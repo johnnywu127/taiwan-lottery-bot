@@ -1,0 +1,26 @@
+name: Python tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python lottery_filters.py
+      - name: Import bundled history and verify count
+        run: |
+          python data_importer.py --db test-history.db
+          python -c "from lottery_scraper import database_status; s=database_status('test-history.db'); assert sum(g['count'] for g in s['games'].values()) == 9740"
+          python backtester.py --db test-history.db --game daily_cash --draws 20 --samples 2
