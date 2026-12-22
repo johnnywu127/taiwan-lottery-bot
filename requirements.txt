@@ -1,6 +1,7 @@
-python-telegram-bot[job-queue]
-python-dotenv
-pandas
-requests
-beautifulsoup4
-taiwanlottery
+# Direct dependencies verified on Python 3.12. Python 3.11+ recommended.
+python-telegram-bot[job-queue]==22.8
+python-dotenv==1.2.4
+pandas==3.1.2
+requests==2.34.2
+beautifulsoup4==4.15.0
+taiwanlottery==1.5.3

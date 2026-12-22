@@ -26,3 +26,15 @@ Thumbs.db
 
 # 如果你不希望上傳原始 CSV 歷史資料，可以取消下面這行的註解
 # history/*.csv
+
+# Local runtime, SQLite backups and private settings
+venv/
+.venv/
+.uv-cache/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+.env.*
+!.env.example

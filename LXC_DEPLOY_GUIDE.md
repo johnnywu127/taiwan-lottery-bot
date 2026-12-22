@@ -1,83 +1,98 @@
-# LXC 伺服器部署指南 (Ubuntu/Debian) 🚀
+# PVE / LXC 部署與 V2.0 安全更新
 
-本文件將引導你在 LXC 容器中從零開始部署樂透機器人。
+本指南以 Ubuntu/Debian LXC + systemd 為例。既有服務名稱通常為 lottery_bot，但請先查清實際設定。GitHub 的 service 檔只是模板（預設 /opt/myapp），不應直接覆蓋已運作的設定。
 
-## 1. 系統環境準備
+## 現有服務：先查詢，不變更
 
-在你的 LXC 終端機執行：
+在真正執行機器人的 LXC shell，而非 PVE 主機 shell：
 
 ```bash
-# 更新系統套件
-apt update && apt upgrade -y
-
-# 安裝必要工具（Python, pip, venv, Git）
-apt install -y python3 python3-pip python3-venv git
+systemctl status lottery_bot
+systemctl show lottery_bot -p WorkingDirectory -p ExecStart -p User
 ```
 
-## 2. 取得程式碼
-
-如果你已經上傳到 GitHub，請執行：
+依輸出進入實際專案目錄，再查詢：
 
 ```bash
-cd /root
-git clone <你的 GitHub 倉庫網址> taiwan-lottery-bot
-cd taiwan-lottery-bot
+git status --short
+git branch --show-current
+git log -1 --oneline
+./venv/bin/python --version
 ```
 
-## 3. 設定虛擬環境
+V2.0 建議 Python 3.11 以上；如果仍是舊版 Python，先另行準備相容的虛擬環境。確認實際 .env、資料庫位置以及服務使用的 Python 後才更新。不需要更換 Bot Token、重建 Telegram 機器人，亦不要同時使用同一 Token 啟動兩個 polling 行程。
 
-為了不影響系統 Python，我們使用虛擬環境：
+## 先在獨立目錄測試
+
+PR 合併前，不更新原有執行中的工作目錄。可在另一個暫存 clone 中 checkout V2.0 PR 分支，建立獨立 venv、執行測試（不要複製 Token 或啟動 bot）：
 
 ```bash
-# 建立虛擬環境
 python3 -m venv venv
-
-# 安裝套件
-./venv/bin/pip install -r requirements.txt
+./venv/bin/python -m pip install -r requirements.txt
+./venv/bin/python -m unittest discover -s tests -v
+./venv/bin/python data_importer.py --db test-history.db
+./venv/bin/python backtester.py --db test-history.db --game daily_cash
 ```
 
-## 4. 設定環境變數 (.env)
+暫存資料庫與現有正式資料庫必須是不同檔案。
 
-手動建立並編輯你的 `.env` 檔案：
+## 已審核、PR 合併後的手動更新
+
+以下為預設 venv、lottery_history.db 和 lottery_bot 的範例。若 systemctl show 或 LOTTERY_DB_PATH 顯示其他位置，需按實際情況替換；不確定時不要執行更新。
+
+1. 確認 Git 工作樹乾淨、部署分支為 main、服務及資料庫路徑正確。安排短暫停機窗口。記下原 commit 和 Python 環境／套件清單，確認有 LXC 快照或可用的備份。
+2. 停止服務後，將 .env、資料庫及原依賴清單備份到 Git 目錄以外（勿公開）。以下使用 SQLite backup API，包含 WAL 已提交內容：
 
 ```bash
-nano .env
+systemctl stop lottery_bot
+umask 077
+BACKUP_DIR="$(mktemp -d "$HOME/lottery-backup.XXXXXX")"
+export BACKUP_DIR
+cp -p .env "$BACKUP_DIR/.env"
+git rev-parse HEAD > "$BACKUP_DIR/commit.txt"
+./venv/bin/python -m pip freeze > "$BACKUP_DIR/requirements-old.txt"
+./venv/bin/python - <<'PYCODE'
+import os, sqlite3
+from pathlib import Path
+source = Path("lottery_history.db")
+if not source.is_file():
+    raise SystemExit("找不到既有 DB，先確認實際 LOTTERY_DB_PATH")
+dest = Path(os.environ["BACKUP_DIR"]) / "lottery_history.db"
+with sqlite3.connect(source.resolve().as_uri()+"?mode=ro", uri=True) as src:
+    with sqlite3.connect(dest) as dst:
+        src.backup(dst)
+        assert dst.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+print("SQLite 備份已驗證")
+PYCODE
 ```
 
-在檔案中貼入你的 Token：
-```env
-TELEGRAM_BOT_TOKEN=你的_TOKEN_放在這裡
-```
-*(按 Ctrl+O 儲存，Ctrl+X 離開)*
+任何一步失敗都不要繼續，先確認舊版服務可以恢復。請保留備份路徑。
 
-## 5. 設定系統服務 (systemd)
-
-將專案中的 `lottery_bot.service` 複製到系統目錄，並啟動它：
+3. 合併後拉取 main 並安裝依賴、執行測試：
 
 ```bash
-# 1. 複製服務檔
-cp lottery_bot.service /etc/systemd/system/
+git pull --ff-only origin main
+./venv/bin/python -m pip install -r requirements.txt
+./venv/bin/python -m unittest discover -s tests -v
+./venv/bin/python lottery_scraper.py status
+```
 
-# 2. 重新整理服務清單
-systemctl daemon-reload
+不必重新匯入資料；有補入歷史 CSV 的需求時才執行新版 data_importer.py（不刪除資料、先備份）。不要執行舊版 data_importer.py 或刪除正式 SQLite 檔。
 
-# 3. 設定開機自動啟動
-systemctl enable lottery_bot
+4. 測試成功後使用原本的 systemd 服務啟動：
 
-# 4. 立即啟動機器人
+```bash
 systemctl start lottery_bot
+systemctl status lottery_bot
+journalctl -u lottery_bot -n 50 --no-pager
 ```
 
-## 6. 如何監控與管理
+Telegram 輸入 /start 確認 V2.0.0，再用 /status 核對原有開獎資料筆數及日期；/sync 執行後確認最後同步成功狀態。請勿公開日誌中可能存在的秘密值。
 
-- **查看機器人狀態**：`systemctl status lottery_bot`
-- **查看即時日誌**：`journalctl -u lottery_bot -f`
-- **重啟機器人**：`systemctl restart lottery_bot`
-- **停止機器人**：`systemctl stop lottery_bot`
+## 回復
 
----
+若部署後異常，先停止服務。保留新版資料庫及設定另作備份，避免丟掉升級後新同步的資料。再按先前 LXC 快照，或在獨立工作目錄 checkout 備份中的 commit 並重建原套件環境；確認 .env、SQLite 路徑與 systemd 設定相符，才啟動舊版。若必須還原 DB，先停止所有寫入行程並保存當前 DB，再用一致性備份恢復。不應盲目 git reset --hard 或回復舊 DB 而遺失新資料。
 
-## 💡 常見問題
+## 全新 LXC 部署
 
-1. **路徑不正確**：如果你不是將專案放在 `/root/taiwan-lottery-bot`，請先編輯 `lottery_bot.service` 檔案中的路徑，再執行 `systemctl daemon-reload`。
-2. **資料庫權限**：確保 LXC 內的使用者對該目錄有寫入權限（若是用 root 則沒問題）。
+使用專用非 root 使用者、Python 3.11+、git 和 venv，依 README 完成 clone、依賴與 .env 設定。將 lottery_bot.service 的 User、WorkingDirectory、ExecStart 改為實際路徑後，才複製到 /etc/systemd/system/ 並執行 daemon-reload、enable/start。既有主機無須重新安裝 systemd 服務。

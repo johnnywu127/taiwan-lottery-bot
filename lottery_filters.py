@@ -62,7 +62,7 @@ def filter_odd_even(nums: list, config: dict) -> bool:
     奇偶比過濾
     排除奇偶比例不在允許清單中的組合。
     大樂透允許：2:4, 3:3, 4:2（拒絕 0:6, 1:5, 5:1, 6:0）
-    今彩539允許：2:3, 3:2（拒絕 0:5, 1:4, 4:1, 5:0）
+    今彩539允許：1:4, 2:3, 3:2, 4:1（拒絕 0:5, 5:0）
     """
     if not config.get('enabled', True):
         return True
@@ -111,10 +111,10 @@ def filter_sum_range(nums: list, config: dict) -> bool:
     """
     總和區間過濾
     排除號碼加總後超出 [min_sum, max_sum] 的組合。
-    總和呈常態分佈，過高或過低的組合歷史機率極低。
+    僅篩選指定總和區間，不會提高單組中獎機率。
     大樂透：110-190（期望值 150）
     威力彩區一：80-160（期望值 117）
-    今彩539：65-145（期望值 100）
+    今彩539：60-155（期望值 100）
     """
     if not config.get('enabled', True):
         return True
@@ -126,8 +126,8 @@ def filter_ac_value(nums: list, config: dict) -> bool:
     """
     AC 值（Arithmetic Complexity）過濾
     計算六個號碼兩兩相減的差值集合大小，再減去（n-1）即為 AC 值。
-    AC 值越高代表號碼越「散亂（複雜）」，符合隨機特性。
-    排除 AC 值低於 min_ac 的組合（例如等差數列 AC 值 = 1）。
+    AC 值描述組合複雜度，不用於預測公平開獎。
+    排除 AC 值低於 min_ac 的組合（例如等差數列 AC 值 = 0）。
     公式：AC = len({|a-b| : a,b in nums, a≠b}) - (n-1)
     """
     if not config.get('enabled', True):
@@ -159,7 +159,7 @@ def filter_repeat_last(nums: list, last_draw: list, config: dict) -> bool:
     """
     連莊號限制
     排除與上期重複超過 max_repeat 個號碼的組合。
-    連莊 5 碼機率 ≈ 1/54,201，連莊 6 碼 ≈ 千萬分之一。
+    這只是篩選條件，不代表下一次開獎的機率優勢。
     """
     if not config.get('enabled', True) or last_draw is None:
         return True
@@ -199,7 +199,7 @@ def filter_cold_numbers(nums: list, hot_set: set, config: dict) -> bool:
     hot_set 為近 N 期出現過的號碼。
     不在 hot_set 中的號碼視為冷號。
     排除包含超過 max_cold 個冷號的組合。
-    理由：中獎組合通常是「熱 + 溫 + 少量冷」的混合組成。
+    這是近期出現與否的描述，不是預測或頻率排名。
     """
     if not config.get('enabled', True) or not hot_set:
         return True
@@ -224,18 +224,18 @@ def apply_all_filters(
         last_draw : 上一期的號碼列表（可為 None）
         hot_set   : 近 N 期出現過的號碼 Set（可為 None）
     """
-    checks = [
-        filter_odd_even(nums,     config.get('odd_even',     {})),
-        filter_high_low(nums,     config.get('high_low',     {})),
-        filter_consecutive(nums,  config.get('consecutive',  {})),
-        filter_sum_range(nums,    config.get('sum_range',    {})),
-        filter_ac_value(nums,     config.get('ac_value',     {})),
-        filter_same_ending(nums,  config.get('same_ending',  {})),
-        filter_repeat_last(nums,  last_draw, config.get('repeat_last', {})),
-        filter_neighbor(nums,     last_draw, config.get('neighbor',    {})),
-        filter_cold_numbers(nums, hot_set,   config.get('cold_numbers',{})),
-    ]
-    return all(checks)
+    checks = (
+        lambda: filter_odd_even(nums,     config.get('odd_even',     {})),
+        lambda: filter_high_low(nums,     config.get('high_low',     {})),
+        lambda: filter_consecutive(nums,  config.get('consecutive',  {})),
+        lambda: filter_sum_range(nums,    config.get('sum_range',    {})),
+        lambda: filter_ac_value(nums,     config.get('ac_value',     {})),
+        lambda: filter_same_ending(nums,  config.get('same_ending',  {})),
+        lambda: filter_repeat_last(nums,  last_draw, config.get('repeat_last', {})),
+        lambda: filter_neighbor(nums,     last_draw, config.get('neighbor',    {})),
+        lambda: filter_cold_numbers(nums, hot_set,   config.get('cold_numbers',{})),
+    )
+    return all(check() for check in checks)
 
 
 # ==================== 單元測試（直接執行）====================
@@ -249,7 +249,7 @@ if __name__ == "__main__":
         ([1, 2, 15, 20, 35, 48],  True,  "[ODD_EVEN] ratio 3:3 - should PASS"),
         ([1, 2, 3, 4, 11, 32],    False, "[CONSEC] 4 consecutive - should REJECT"),
         ([10, 11, 12, 25, 36, 42],True,  "[CONSEC] 3 consecutive valid sum - should PASS"),
-        ([1, 5, 9, 13, 17, 21],   False, "[AC] arithmetic seq AC=1 - should REJECT"),
+        ([1, 5, 9, 13, 17, 21],   False, "[AC] arithmetic seq AC=0 - should REJECT"),
         ([2, 5, 10, 12, 22, 32],  False, "[ENDING] 3+ same ending digit - should REJECT"),
         ([5, 12, 22, 31, 40, 48], True,  "[GENERAL] normal combo - should PASS"),
     ]
